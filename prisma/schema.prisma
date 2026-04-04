@@ -1,0 +1,120 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Users & Auth ─────────────────────────────────────────────────────────────
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String
+  role      Role     @default(STAFF)
+  hotelId   String
+  hotel     Hotel    @relation(fields: [hotelId], references: [id])
+  createdAt DateTime @default(now())
+}
+
+enum Role {
+  MANAGER
+  STAFF
+}
+
+// ─── Hotel ────────────────────────────────────────────────────────────────────
+
+model Hotel {
+  id           String        @id @default(cuid())
+  name         String
+  timezone     String        @default("Asia/Yangon")
+  users        User[]
+  rooms        Room[]
+  transactions Transaction[]
+  createdAt    DateTime      @default(now())
+}
+
+// ─── Rooms ────────────────────────────────────────────────────────────────────
+
+model Room {
+  id           String        @id @default(cuid())
+  hotelId      String
+  hotel        Hotel         @relation(fields: [hotelId], references: [id])
+  roomNumber   String        // e.g. "101", "202"
+  floor        Int
+  type         RoomType      @default(STANDARD)
+  status       RoomStatus    @default(AVAILABLE)
+  pricePerNight Float        @default(0)
+  guestName    String?       // current guest if occupied
+  checkIn      DateTime?
+  checkOut     DateTime?
+  transactions Transaction[]
+  complaints   Complaint[]
+  updatedAt    DateTime      @updatedAt
+  createdAt    DateTime      @default(now())
+
+  @@unique([hotelId, roomNumber])
+}
+
+enum RoomType {
+  STANDARD
+  DELUXE
+  SUITE
+  FAMILY
+}
+
+enum RoomStatus {
+  AVAILABLE
+  OCCUPIED
+  CLEANING
+  ISSUE
+}
+
+// ─── Transactions ─────────────────────────────────────────────────────────────
+// One row per sale/charge. Aggregated on-the-fly or via materialized views.
+
+model Transaction {
+  id              String          @id @default(cuid())
+  hotelId         String
+  hotel           Hotel           @relation(fields: [hotelId], references: [id])
+  roomId          String?
+  room            Room?           @relation(fields: [roomId], references: [id])
+  date            DateTime        // date of transaction (date part only used for daily grouping)
+  hour            Int             // 0-23 — peak hour analysis
+  revenue         Float
+  type            TransactionType @default(ROOM)
+  guestName       String?
+  notes           String?
+  createdAt       DateTime        @default(now())
+
+  @@index([hotelId, date])
+  @@index([hotelId, date, hour])
+}
+
+enum TransactionType {
+  ROOM        // nightly room charge
+  FOOD        // F&B
+  SERVICE     // spa, laundry, etc.
+  OTHER
+}
+
+// ─── Complaints ───────────────────────────────────────────────────────────────
+
+model Complaint {
+  id          String          @id @default(cuid())
+  roomId      String
+  room        Room            @relation(fields: [roomId], references: [id])
+  description String
+  status      ComplaintStatus @default(OPEN)
+  createdAt   DateTime        @default(now())
+  resolvedAt  DateTime?
+}
+
+enum ComplaintStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
