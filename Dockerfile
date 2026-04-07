@@ -1,0 +1,60 @@
+# ── Stage 1: Install dependencies ─────────────────────────────────────────────
+FROM node:20-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json* ./
+RUN npm ci
+
+# ── Stage 2: Build ────────────────────────────────────────────────────────────
+FROM node:20-alpine AS builder
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+
+# Generate Prisma client
+RUN npx prisma generate
+
+# Build Next.js
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN npm run build
+
+# ── Stage 3: Production runner ────────────────────────────────────────────────
+FROM node:20-alpine AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+
+# Create non-root user
+RUN addgroup --system --gid 1001 nodejs && \
+    adduser  --system --uid 1001 nextjs
+
+# Copy built assets
+COPY --from=builder /app/public       ./public
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
+
+# Copy Prisma files needed at runtime
+COPY --from=builder /app/node_modules/.prisma       ./node_modules/.prisma
+COPY --from=builder /app/node_modules/@prisma       ./node_modules/@prisma
+COPY --from=builder /app/prisma                     ./prisma
+COPY --from=builder /app/node_modules/.bin/prisma   ./node_modules/.bin/prisma
+
+# Copy seed script + its deps for first-run seeding
+COPY --from=builder /app/node_modules/bcryptjs      ./node_modules/bcryptjs
+COPY --from=builder /app/node_modules/date-fns      ./node_modules/date-fns
+COPY --from=builder /app/node_modules/ts-node       ./node_modules/ts-node
+COPY --from=builder /app/node_modules/typescript    ./node_modules/typescript
+COPY --from=builder /app/tsconfig.json              ./tsconfig.json
+
+# Entrypoint script
+COPY docker-entrypoint.sh /docker-entrypoint.sh
+RUN chmod +x /docker-entrypoint.sh
+
+USER nextjs
+
+EXPOSE 3000
+ENV PORT=3000
+ENV HOSTNAME="0.0.0.0"
+
+ENTRYPOINT ["/docker-entrypoint.sh"]
+CMD ["node", "server.js"]

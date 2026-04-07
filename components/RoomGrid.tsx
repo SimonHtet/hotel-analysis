@@ -71,7 +71,7 @@ export function RoomGrid({ rooms, userRole, onStatusChange }: RoomGridProps) {
   const [selected, setSelected] = useState<RoomData | null>(null)
 
   // Group by floor descending (top floors first, like a real hotel map)
-  const floors = [...new Set(rooms.map(r => r.floor))].sort((a, b) => b - a)
+  const floors = Array.from(new Set(rooms.map(r => r.floor))).sort((a, b) => b - a)
 
   const statusCounts = rooms.reduce(
     (acc, r) => { acc[r.status] = (acc[r.status] ?? 0) + 1; return acc },
